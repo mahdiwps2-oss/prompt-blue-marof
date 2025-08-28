@@ -1,0 +1,14 @@
+{
+  "root": true,
+  "env": { "es2022": true },
+  "ignorePatterns": ["**/dist", "**/build"],
+  "overrides": [
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      "parserOptions": { "project": false },
+      "extends": ["eslint:recommended"],
+      "rules": {}
+    }
+  ]
+}
+

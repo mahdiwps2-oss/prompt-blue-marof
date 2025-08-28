@@ -1,0 +1,14 @@
+{
+  "name": "@tools/module-generator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "gen": "./src/cli.js"
+  },
+  "dependencies": {
+    "kleur": "^4.1.5",
+    "minimist": "^1.2.8"
+  }
+}
+
