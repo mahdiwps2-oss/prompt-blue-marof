@@ -1,0 +1,13 @@
+{
+  "name": "@tools/master-integrator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "integrate": "./src/cli.js"
+  },
+  "dependencies": {
+    "kleur": "^4.1.5"
+  }
+}
+
