@@ -170,6 +170,46 @@ const XIcon = ({ className = '', ...props }) => (
   </svg>
 );
 
+// Reveal-on-scroll helpers for soft entrance animations
+const useReveal = () => {
+  const elementRef = useRef(null);
+  const [isShown, setIsShown] = useState(false);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(
+      entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            setIsShown(true);
+            observer.disconnect();
+          }
+        });
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  return { elementRef, isShown };
+};
+
+const Reveal = ({ children, className = '' }) => {
+  const { elementRef, isShown } = useReveal();
+  return (
+    <div
+      ref={elementRef}
+      className={`${className} transform transition-all duration-700 ease-out ${
+        isShown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
+      }`}
+    >
+      {children}
+    </div>
+  );
+};
+
 const SentinelAIAdvanced = () => {
   const [activeModule, setActiveModule] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -211,6 +251,7 @@ const SentinelAIAdvanced = () => {
   const [currentCommand, setCurrentCommand] = useState('');
 
   const threatVisualizationRef = useRef(null);
+  const backgroundRef = useRef(null);
   const messagesEndRef = useRef(null);
 
   // Real-time data simulation
@@ -366,6 +407,66 @@ const SentinelAIAdvanced = () => {
     };
   }, [threatLevel]);
 
+  // Global background starfield for a cinematic feel
+  useEffect(() => {
+    if (!backgroundRef.current) return;
+    const container = backgroundRef.current;
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
+    camera.position.z = 60;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    container.appendChild(renderer.domElement);
+
+    const starGeometry = new THREE.BufferGeometry();
+    const starCount = 1200;
+    const positions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const radius = 100 * Math.cbrt(Math.random());
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const x = radius * Math.sin(phi) * Math.cos(theta);
+      const y = radius * Math.sin(phi) * Math.sin(theta);
+      const z = radius * Math.cos(phi);
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+    }
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const starMaterial = new THREE.PointsMaterial({ color: 0x66ccff, size: 0.6, sizeAttenuation: true, transparent: true, opacity: 0.6 });
+    const stars = new THREE.Points(starGeometry, starMaterial);
+    scene.add(stars);
+
+    let frame = 0;
+    const animate = () => {
+      frame++;
+      stars.rotation.y += 0.0008;
+      stars.rotation.x += 0.0004;
+      renderer.render(scene, camera);
+      animationId = requestAnimationFrame(animate);
+    };
+
+    let animationId = requestAnimationFrame(animate);
+
+    const onResize = () => {
+      if (!container) return;
+      const { clientWidth, clientHeight } = container;
+      camera.aspect = clientWidth / clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(clientWidth, clientHeight);
+    };
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      cancelAnimationFrame(animationId);
+      window.removeEventListener('resize', onResize);
+      renderer.dispose();
+      container.removeChild(renderer.domElement);
+    };
+  }, []);
+
   // Chat helpers
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -477,29 +578,57 @@ const SentinelAIAdvanced = () => {
     </div>
   );
 
-  const MetricCard = ({ title, value, unit, color, icon: Icon, change }) => (
-    <div className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-4 border border-gray-700/50 hover:border-blue-500/50 transition-all duration-300 group hover:scale-105 shadow-lg">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-gray-400 text-sm">{title}</p>
-          <p className={`text-2xl font-bold ${color} transition-colors duration-300`}>
-            {typeof value === 'number' ? value.toLocaleString() : value}
-            {unit}
-          </p>
-          {change !== undefined && (
-            <p className={`text-xs ${change > 0 ? 'text-green-400' : 'text-red-400'}`}>
-              {change > 0 ? '↑' : '↓'} {Math.abs(change)}%
+  const MetricCard = ({ title, value, unit, color, icon: Icon, change }) => {
+    const cardRef = useRef(null);
+    const [transformStyle, setTransformStyle] = useState('');
+
+    const handleMouseMove = e => {
+      const element = cardRef.current;
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width;
+      const y = (e.clientY - rect.top) / rect.height;
+      const rotateY = (x - 0.5) * 14;
+      const rotateX = (0.5 - y) * 14;
+      setTransformStyle(`perspective(700px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale(1.02)`);
+    };
+
+    const handleLeave = () => setTransformStyle('');
+
+    return (
+      <div
+        ref={cardRef}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleLeave}
+        className="relative bg-gray-900/80 backdrop-blur-sm rounded-xl p-4 border border-gray-700/50 transition-all duration-300 group shadow-xl"
+        style={{ transform: transformStyle, boxShadow: '0 10px 30px rgba(0, 200, 255, 0.08)' }}
+      >
+        <div className="absolute -inset-px rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-300" style={{ background: 'linear-gradient(120deg, rgba(34,211,238,.25), rgba(99,102,241,.25), rgba(236,72,153,.25))' }} />
+        <div className="relative flex items-center justify-between">
+          <div>
+            <p className="text-gray-400 text-sm">{title}</p>
+            <p className={`text-2xl font-bold ${color} transition-colors duration-300 filter drop-shadow-[0_0_6px_rgba(56,189,248,0.25)]`}>
+              {typeof value === 'number' ? value.toLocaleString() : value}
+              {unit}
             </p>
-          )}
+            {change !== undefined && (
+              <p className={`text-xs ${change > 0 ? 'text-green-400' : 'text-red-400'}`}>
+                {change > 0 ? '↑' : '↓'} {Math.abs(change)}%
+              </p>
+            )}
+          </div>
+          <div className="relative">
+            <div className="absolute -inset-2 rounded-full bg-gradient-to-r from-cyan-500/20 via-blue-500/20 to-purple-500/20 blur-md opacity-0 group-hover:opacity-100 transition-opacity animate-pulse" />
+            <Icon className={`relative w-8 h-8 ${color} transition-transform duration-300 group-hover:scale-110`} />
+          </div>
         </div>
-        <Icon className={`w-8 h-8 ${color} group-hover:scale-110 transition-transform duration-300`} />
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderDashboard = () => (
     <div className="space-y-6">
-      <div className="text-center mb-8 relative">
+      <Reveal className="text-center mb-8 relative">
         <div className="absolute inset-0 bg-gradient-to-r from-blue-600/10 to-purple-600/10 rounded-3xl blur-xl"></div>
         <div className="relative">
           <h1 className="text-5xl font-bold bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-600 bg-clip-text text-transparent mb-4 animate-pulse">
@@ -517,17 +646,17 @@ const SentinelAIAdvanced = () => {
             </div>
           </div>
         </div>
-      </div>
+      </Reveal>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <Reveal className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <MetricCard title="Threat Level" value={threatLevel.toFixed(0)} unit="%" color="text-red-400" icon={FlameIcon} change={-2.3} />
         <MetricCard title="Active Scans" value={scanProgress.toFixed(0)} unit="%" color="text-blue-400" icon={ActivityIcon} change={5.7} />
         <MetricCard title="Neural Nodes" value={systemStats.scanned} unit="" color="text-green-400" icon={BrainIcon} change={12.4} />
         <MetricCard title="Blocked Attacks" value={systemStats.blocked} unit="" color="text-purple-400" icon={ShieldIcon} change={8.9} />
-      </div>
+      </Reveal>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <div className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
+        <Reveal className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-xl font-semibold text-white flex items-center">
               <TargetIcon className="w-5 h-5 mr-2 text-cyan-400" />
@@ -552,9 +681,9 @@ const SentinelAIAdvanced = () => {
               <div className="text-gray-400">FPS</div>
             </div>
           </div>
-        </div>
+        </Reveal>
 
-        <div className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
+        <Reveal className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-xl font-semibold text-white flex items-center">
               <EyeIcon className="w-5 h-5 mr-2 text-red-400" />
@@ -570,11 +699,11 @@ const SentinelAIAdvanced = () => {
               <ThreatCard key={threat.id} threat={threat} />
             ))}
           </div>
-        </div>
+        </Reveal>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
+        <Reveal className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
           <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
             <GaugeIcon className="w-5 h-5 mr-2 text-blue-400" />
             Quantum System Monitor
@@ -597,9 +726,9 @@ const SentinelAIAdvanced = () => {
               </div>
             ))}
           </div>
-        </div>
+        </Reveal>
 
-        <div className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
+        <Reveal className="bg-gray-900/80 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50 shadow-xl">
           <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
             <BotIcon className="w-5 h-5 mr-2 text-green-400" />
             AI Neural Analysis
@@ -615,7 +744,7 @@ const SentinelAIAdvanced = () => {
               </div>
             ))}
           </div>
-        </div>
+        </Reveal>
       </div>
     </div>
   );
@@ -926,6 +1055,7 @@ const SentinelAIAdvanced = () => {
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-950 via-blue-950 to-purple-950 relative overflow-hidden">
       <div className="absolute inset-0">
+        <div ref={backgroundRef} className="absolute inset-0 pointer-events-none" />
         <div className="absolute inset-0 bg-gradient-to-br from-blue-900/5 via-transparent to-purple-900/5 animate-pulse"></div>
         <div className="absolute top-0 left-0 w-full h-full opacity-10">
           {[...Array(30)].map((_, i) => (
@@ -941,6 +1071,10 @@ const SentinelAIAdvanced = () => {
             ></div>
           ))}
         </div>
+        <div
+          className="pointer-events-none absolute inset-0 opacity-10"
+          style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)', backgroundSize: '3px 3px' }}
+        />
       </div>
 
       <div className="relative flex">
